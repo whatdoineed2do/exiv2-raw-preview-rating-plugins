@@ -1,8 +1,3 @@
-# alias photo-xmp-extract='TODO=; for i in *.NEF ; do exiv2 -g Xmp.xmp.Rating -q "$i" 2>&1 >/dev/null ; [ $? -eq 0 ] && TODO="$TODO $i"; done; echo $TODO ; imgprextr -c srgb -p /tmp/ -q 70 -o jpeg $TODO'
-photo-rated-extract() {
-    TODO=; for i in "$@" ; do exiv2 -g Xmp.xmp.Rating -q "$i" 2>&1 >/dev/null ; [ $? -eq 0 ] && TODO="$TODO $i"; done; echo $TODO ; imgprextr -c srgb -p /tmp/ -q 70 -o jpeg $TODO
-}
-
 alias photo-lens-55micro='exiftool -overwrite_original -LensModel="Micro-Nikkor 55mm f/3.5 AI" -MaxAperture=3.5 -FocalLength=55' 
 alias photo-lens-55auto='exiftool -overwrite_original -LensModel="Micro-Nikkor P Auto 55mm f/3.5" -MaxAperture=3.5 -FocalLength=55' 
 alias photo-lens-105micro='exiftool -overwrite_original -LensModel="Micro-Nikkor 105mm f/4 AI" -MaxAperture=4 -FocalLength=105' 
@@ -28,6 +23,91 @@ alias photo-lens-80200='exiftool -overwrite_original -LensModel="Zoom-Nikkor 80-
 
 alias photo-dng-upd='mv converted/*.jpg . ; find . -empty -delete; for i in *.jpg  ; do dng-preview-upd ${i%.jpg}.DNG && mv $i /tmp/ ; done'
 alias photo-nef-upd='mv converted/*.jpg . ; find . -empty -delete; for i in *.jpg  ; do exiftool -overwrite_original "-JpgFromRaw<=$i" ${i%.jpg}.NEF && mv $i /tmp/ ; done'
+
+photo-rated-extract() {
+  local out_dir="/tmp/"
+  local quality=70
+  local out_type="jpeg"
+  local colorspace="srgb"
+  local min_rating=""
+  local OPTIND=1 opt
+
+  while getopts ":p:q:o:c:r:h" opt; do
+    case "$opt" in
+      p) out_dir="$OPTARG" ;;
+      q) quality="$OPTARG" ;;
+      o) out_type="$OPTARG" ;;
+      c) colorspace="$OPTARG" ;;
+      r) min_rating="$OPTARG" ;;
+      h)
+        cat <<'EOF'
+Usage: photo-rated-extract [-p out_dir] [-q quality] [-o type] [-c colorspace] [-r 0..5] <file...>
+  -p  Output directory for imgprextr (default: /tmp/)
+  -q  Quality passed to imgprextr (default: 70)
+  -o  Output type passed to imgprextr (default: jpeg)
+  -c  Color space passed to imgprextr (default: srgb)
+  -r  Minimum rating 0..5 (default: any rating > 0)
+EOF
+        return 0
+        ;;
+      :)
+        echo "Error: Option -$OPTARG requires an argument." >&2
+        return 1
+        ;;
+      \?)
+        echo "Error: Unknown option -$OPTARG." >&2
+        return 1
+        ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+
+  if [[ $# -eq 0 ]]; then
+    echo "Error: No input files provided." >&2
+    return 1
+  fi
+
+  if [[ -n "$min_rating" ]]; then
+    if [[ ! "$min_rating" =~ ^[0-5]$ ]]; then
+      echo "Error: Minimum rating (-r) must be an integer between 0 and 5 (got '$min_rating')." >&2
+      return 1
+    fi
+  fi
+
+  if [[ -z "$out_type" ]]; then
+    echo "Error: Output type (-o) cannot be empty." >&2
+    return 1
+  fi
+
+  local -a todo=()
+  local missing=0 file rating
+
+  for file in "$@"; do
+    if [[ ! -f "$file" ]]; then
+      echo "Warning: File not found, skipping: $file" >&2
+      ((missing++))
+      continue
+    fi
+
+    rating="$(exiftool -n -s3 -Rating -XMP:Rating "$file" 2>/dev/null | awk '/^-?[0-9]+(\.[0-9]+)?$/ { print int($1); exit }')"
+    [[ -z "$rating" ]] && continue
+
+    if [[ -n "$min_rating" ]]; then
+      (( rating >= min_rating )) && todo+=("$file")
+    else
+      (( rating > 0 )) && todo+=("$file")
+    fi
+  done
+
+  printf '%s\n' "${todo[*]}"
+
+  if [[ ${#todo[@]} -eq 0 ]]; then
+    echo "No matching rated files to extract." >&2
+    return $(( missing > 0 ? 1 : 0 ))
+  fi
+
+  imgprextr -c "$colorspace" -p "$out_dir" -q "$quality" -o "$out_type" "${todo[@]}"
+}
 
 photo-nefnx-upd() {
   if [[ $# -eq 0 ]]; then
