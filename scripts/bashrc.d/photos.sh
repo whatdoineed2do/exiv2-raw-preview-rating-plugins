@@ -28,8 +28,77 @@ alias photo-lens-80200='exiftool -overwrite_original -LensModel="Zoom-Nikkor 80-
 
 alias photo-dng-upd='mv converted/*.jpg . ; find . -empty -delete; for i in *.jpg  ; do dng-preview-upd ${i%.jpg}.DNG && mv $i /tmp/ ; done'
 alias photo-nef-upd='mv converted/*.jpg . ; find . -empty -delete; for i in *.jpg  ; do exiftool -overwrite_original "-JpgFromRaw<=$i" ${i%.jpg}.NEF && mv $i /tmp/ ; done'
-alias photo-nefnx-upd='files=(*.JPG); total=${#files[@]}; n=0; for i in "${files[@]}"; do ((n++)); nef="${i%.*}.NEF"; if [ -f "$nef" ]; then echo "[$n/$total] $i"; magick "$i" -strip \( +clone -resize 1620x1620 -quality 65 -write /tmp/nxother.jpg +delete \) -resize 640x640 -quality 65 /tmp/nxprev.jpg && exiftool -q "-JpgFromRaw<=$i" "-OtherImage<=/tmp/nxother.jpg" "-PreviewImage<=/tmp/nxprev.jpg" "$nef"; rm -f /tmp/nxother.jpg /tmp/nxprev.jpg; fi; done'
 
+photo-nefnx-upd() {
+  if [[ $# -eq 0 ]]; then
+    echo "Error: photo-nefnx-upd requires at least one preview image file." >&2
+    return 1
+  fi
+
+  local total=$#
+  local n=0
+  local updated=0
+  local missing=0
+  local rejected_nef=0
+  local i dir base stem ext nef tmp_other tmp_prev
+
+  for i in "$@"; do
+    ((n++))
+
+    base="$(basename "$i")"
+    ext="${base##*.}"
+
+    # case insensitive
+    if [[ "$base" == *.* && "${ext,,}" == "nef" ]]; then
+      echo "[$n/$total] Error: refusing NEF input file (cannot embed NEF into itself): $i" >&2
+      ((rejected_nef++))
+      continue
+    fi
+
+    if [[ ! -f "$i" ]]; then
+      echo "[$n/$total] Warning: preview file not found: $i" >&2
+      continue
+    fi
+
+    dir="$(dirname "$i")"
+    stem="${base%.*}"
+
+    nef="${dir}/${stem}.NEF"
+    if [[ ! -f "$nef" && -f "${dir}/${stem}.nef" ]]; then
+      nef="${dir}/${stem}.nef"
+    elif [[ ! -f "$nef" && -f "./${stem}.NEF" ]]; then
+      nef="./${stem}.NEF"
+    fi
+
+    if [[ ! -f "$nef" ]]; then
+      echo "[$n/$total] Skip: no matching NEF for $i" >&2
+      ((missing++))
+      continue
+    fi
+
+    tmp_other="/tmp/nxother_$$_${n}.jpg"
+    tmp_prev="/tmp/nxprev_$$_${n}.jpg"
+
+    echo "[$n/$total] $i -> $nef"
+    if magick "$i" -strip \
+         \( +clone -resize 1620x1620 -quality 60 -write "$tmp_other" +delete \) \
+         -resize 640x640 -quality 60 "$tmp_prev" &&
+       exiftool -q -overwrite_original \
+         "-JpgFromRaw<=$i" \
+         "-OtherImage<=$tmp_other" \
+         "-PreviewImage<=$tmp_prev" \
+         "$nef"; then
+      ((updated++))
+    else
+      echo "[$n/$total] Error: failed updating $nef" >&2
+    fi
+
+    rm -f "$tmp_other" "$tmp_prev"
+  done
+
+  echo "Done: updated $updated/$total (missing NEF: $missing, rejected NEF: $rejected_nef)."
+  [[ $rejected_nef -eq 0 ]]
+}
 
 
 alias photo-lens-135ais='exiftool -overwrite_original -LensModel="Nikkor 135mm f/2.8 AI-S" -MaxAperture=2.8 -FocalLength=135'
