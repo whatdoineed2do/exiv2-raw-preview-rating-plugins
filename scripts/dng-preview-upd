@@ -1,0 +1,72 @@
+#!/bin/bash
+
+ARG0=$(basename $0)
+
+function usage() {
+    echo "usage: $ARG0 <dng> <jpg preview>"
+}
+
+[ $# -ne 2 -a $# -ne 1 ] && usage && exit 1
+
+EXIFTOOL=${DNG_PREVIEW_UPDATE_EXIFTOOL:-/usr/local/bin/exiftool}
+[ ! -x $EXIFTOOL ] && echo "$ARG0: no such executable '$EXIFTOOL'" && exit 1
+
+PREVIEW=$2
+DNG=$1
+
+[ ! -f "$DNG" ] && echo "$ARG0: no such file '$DNG'" && exit 1
+
+MIME_TYPE=xdg-mime
+which ${MIME_TYPE} 2>&1 >/dev/null
+if [ $? -eq 0 ]; then
+    WHAT_TYPE="$(${MIME_TYPE} query filetype "${DNG}")"
+    if [ "$WHAT_TYPE" != "image/x-adobe-dng" ]; then
+	echo "$ARG0: invalid dng type - ${WHAT_TYPE}: $DNG"
+	exit 1
+    fi
+fi
+
+# 12.70 and below cannot add a preview image if one doesnt exist
+HAS_PREVIEW=$($EXIFTOOL -PreviewImageLength "$DNG")
+[ -z "$HAS_PREVIEW" ] && echo "$ARG0: no current preview image, unable to process '$DNG' - try 'dnglab convert -d --dng-preview true INPUT.dng OUTPUT.dng' to rebuild"  && exit 1
+
+if [ -z "${PREVIEW}" ]; then
+    PREVIEW="${DNG%.*}.jpg"
+    if [ ! -f "$PREVIEW" ]; then
+	PREVIEW="${DNG%.*}.JPG"
+	if [ ! -f "$PREVIEW" ]; then
+	    usage
+	    exit 2;
+	fi
+    fi
+fi
+
+if [ "$(identify -quiet -format "%m\n" "${PREVIEW}")" != "JPEG" ]; then
+    echo "$ARG0: preview, ${PREVIEW}, is not JPEG"
+    exit 2
+fi
+
+DPU_VERBOSE="-q"
+if [ ! -z "$DNG_PREVIEW_UPDATE_VERBOSE" ]; then
+    DPU_VERBOSE="-v2"
+fi
+
+DPU_OVERWRITE_ORIG="-overwrite_original"
+if [ ! -z "$DNG_PREVIEW_UPDATE_KEEP" ]; then
+    DPU_OVERWRITE_ORIG=""
+fi
+
+# checks for broken DNGs from halide that put preview images in a different place
+IFD_TAG=ifd0
+${EXIFTOOL} -if '$SubIFD1:SubFileType eq 1' -b -w1 ${DNG};
+if [ $? -eq 0 ]; then
+    IFD_TAG=subifd1
+fi
+
+exec $EXIFTOOL \
+  ${DPU_OVERWRITE_ORIG} ${DPU_VERBOSE} \
+  "-previewImage<=${PREVIEW}" \
+  -tagsfromfile "${PREVIEW}" \
+  "-${IFD_TAG}:imagewidth<imagewidth" "-${IFD_TAG}:imageheight<imageheight" "-${IFD_TAG}:rowsperstrip<imageheight" \
+  -ModifyDate="$(date -u +"%Y:%m:%d %H:%M:%S")" \
+  "${DNG}"
