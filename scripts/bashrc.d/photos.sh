@@ -28,23 +28,26 @@ photo-rated-extract() {
   local out_dir="/tmp/"
   local quality=70
   local out_type="jpeg"
+  local target_size=""
   local colorspace="srgb"
   local min_rating=""
   local OPTIND=1 opt
 
-  while getopts ":p:q:o:c:r:h" opt; do
+  while getopts ":p:q:o:O:c:r:h" opt; do
     case "$opt" in
       p) out_dir="$OPTARG" ;;
       q) quality="$OPTARG" ;;
       o) out_type="$OPTARG" ;;
+      O) target_size="$OPTARG" ;;
       c) colorspace="$OPTARG" ;;
       r) min_rating="$OPTARG" ;;
       h)
         cat <<'EOF'
-Usage: photo-rated-extract [-p out_dir] [-q quality] [-o type] [-c colorspace] [-r 0..5] <file...>
+Usage: photo-rated-extract [-p out_dir] [-q quality] [-o type] [-O target size] [-c colorspace] [-r 0..5] <file...>
   -p  Output directory for imgprextr (default: /tmp/)
   -q  Quality passed to imgprextr (default: 70)
   -o  Output type passed to imgprextr (default: jpeg)
+  -O  Target size in pixels (default: as original)
   -c  Color space passed to imgprextr (default: srgb)
   -r  Minimum rating 0..5 (default: any rating > 0)
 EOF
@@ -89,7 +92,13 @@ EOF
       continue
     fi
 
-    rating="$(exiftool -n -s3 -Rating -XMP:Rating "$file" 2>/dev/null | awk '/^-?[0-9]+(\.[0-9]+)?$/ { print int($1); exit }')"
+    rating="$(exiftool -n -s3 -Rating -XMP:Rating "$file" 2>/dev/null | awk '
+      /^-?[0-9]+(\.[0-9]+)?$/ {
+        v = int($1)
+        if (!seen || v > max) { max = v; seen = 1 }
+      }
+      END { if (seen) print max }
+    ')"
     [[ -z "$rating" ]] && continue
 
     if [[ -n "$min_rating" ]]; then
@@ -106,7 +115,12 @@ EOF
     return $(( missing > 0 ? 1 : 0 ))
   fi
 
-  imgprextr -c "$colorspace" -p "$out_dir" -q "$quality" -o "$out_type" "${todo[@]}"
+  local -a extra_args=()
+  if [[ -n "$target_size" ]]; then
+    extra_args+=(-O "$target_size")
+  fi
+
+  imgprextr -c "$colorspace" -p "$out_dir" -q "$quality" -o "$out_type" "${extra_args[@]}" "${todo[@]}"
 }
 
 photo-nefnx-upd() {
