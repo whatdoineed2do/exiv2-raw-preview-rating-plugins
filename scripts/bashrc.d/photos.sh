@@ -83,7 +83,8 @@ EOF
   fi
 
   local -a todo=()
-  local missing=0 file rating
+  local missing=0 file rating uniq_count
+  local -a xmp_ratings
 
   for file in "$@"; do
     if [[ ! -f "$file" ]]; then
@@ -92,14 +93,22 @@ EOF
       continue
     fi
 
-    rating="$(exiftool -n -s3 -Rating -XMP:Rating "$file" 2>/dev/null | awk '
-      /^-?[0-9]+(\.[0-9]+)?$/ {
-        v = int($1)
-        if (!seen || v > max) { max = v; seen = 1 }
-      }
-      END { if (seen) print max }
-    ')"
-    [[ -z "$rating" ]] && continue
+    mapfile -t xmp_ratings < <(
+      exiftool -n -s3 -a -Rating -XMP:Rating "$file" 2>/dev/null \
+        | awk '/^-?[0-9]+(\.[0-9]+)?$/ { print int($1) }'
+    )
+
+    if ((${#xmp_ratings[@]} == 0)); then
+      continue
+    fi
+
+    uniq_count=$(printf '%s\n' "${xmp_ratings[@]}" | sort -u | wc -l)
+    rating="${xmp_ratings[-1]}"
+    (( rating < 0 )) && rating=0
+
+    if ((uniq_count > 1)); then
+      echo "Warning: multiple Rating/XMP:Rating values in $file (${xmp_ratings[*]}) -> using $rating" >&2
+    fi
 
     if [[ -n "$min_rating" ]]; then
       (( rating >= min_rating )) && todo+=("$file")
