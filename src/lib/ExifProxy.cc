@@ -48,7 +48,19 @@ int  ExifProxy::_resolveRating(const Exiv2::XmpData& xmpData, bool* hasConflict)
     return static_cast<int>(std::min<long>(chosen, 5));
 }
 
-std::ostream&  operator<<(std::ostream& os_, const Exiv2::XmpData& data_) 
+void ExifProxy::_eraseAllRatings(Exiv2::XmpData& data_)
+{
+    auto it = data_.begin();
+    while (it != data_.end()) {
+        if (it->key() == ExifProxy::_XMPKEY) {
+            it = data_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+std::ostream&  operator<<(std::ostream& os_, const Exiv2::XmpData& data_)
 {
     std::for_each(data_.begin(), data_.end(), [&os_](const auto& e) {
         os_ << "{ " << e.key() << " " << e.typeName() << " " << e.count() << " " << e.value() << " }";
@@ -93,16 +105,23 @@ ExifProxy&  ExifProxy::ref(const char* fpath_)
     {
 	_img = Exiv2::ImageFactory::open(fpath_);
 	_img->readMetadata();
-	//_xmpkpos = NULL;
 
 	Exiv2::XmpData&  xmpData = _img->xmpData();
+	bool  found = false;
+	bool  conflict = false;
+	const int  resolved = ExifProxy::_resolveRating(xmpData, &conflict);
 	Exiv2::XmpData::iterator  kpos = xmpData.findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
-	if (kpos != xmpData.end()) {
+	if (!xmpData.empty() || found) {
 	    _xmp = &xmpData;
 	    _xmpkpos = kpos;
 	}
+	if (conflict) {
+	    g_log(_logdomain.c_str(), G_LOG_LEVEL_WARNING,
+		  "%s: conflicting %s values -> resolved to %d",
+		  fpath_, ExifProxy::_XMPKEY.c_str(), resolved);
+	}
     }
-#if EXIV2_VERSION >= EXIV2_MAKE_VERSION(0,28,0) 
+#if EXIV2_VERSION >= EXIV2_MAKE_VERSION(0,28,0)
     catch(Exiv2::Error & e) {
 	switch (e.code())
 	{
@@ -174,77 +193,72 @@ bool ExifProxy::rate(const ExifProxy::Rating r_)
 {
     bool  flipped = false;
     if (_img.get() == 0) {
-	// something went wrong earlier/no img ... do nothing
 	return flipped;
     }
 
-    const Exiv2::XmpTextValue  rating = [r_] {
+    const std::string  ratingStr = [r_] {
         switch (r_) {
-	    case ExifProxy::Rating::ONE:   return Exiv2::XmpTextValue("1");
-	    case ExifProxy::Rating::TWO:   return Exiv2::XmpTextValue("2");
-	    case ExifProxy::Rating::THREE: return Exiv2::XmpTextValue("3");
-	    case ExifProxy::Rating::FOUR:  return Exiv2::XmpTextValue("4");
-	    case ExifProxy::Rating::FIVE:  return Exiv2::XmpTextValue("5");
+	    case ExifProxy::Rating::ONE:   return std::string("1");
+	    case ExifProxy::Rating::TWO:   return std::string("2");
+	    case ExifProxy::Rating::THREE: return std::string("3");
+	    case ExifProxy::Rating::FOUR:  return std::string("4");
+	    case ExifProxy::Rating::FIVE:  return std::string("5");
 
 	    case ExifProxy::Rating::UNSET:
 	    default:
-		return Exiv2::XmpTextValue("0");
+		return std::string();
 	}
     }();
 
     try
     {
 	std::string  before;
+	bool  hadRating = false;
 	if (_xmp == NULL)
 	{
-	    // previously found no XMP data set
 	    _xmp = &_img->xmpData();
+	}
 
-	    if (r_ == ExifProxy::Rating::UNSET) {
+	const int  prevResolved = ExifProxy::_resolveRating(*_xmp, &hadRating);
+	before = (prevResolved < 0) ? std::string() : std::to_string(prevResolved);
+
+	if (r_ == ExifProxy::Rating::UNSET)
+	{
+	    if (!hadRating && prevResolved < 0) {
 		g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  <> -> %d ignored",  _file.c_str(), static_cast<int>(r_));
 	    }
 	    else {
-		g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  <> -> %d",  _file.c_str(), static_cast<int>(r_));
+		g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d removing",  _file.c_str(), before.c_str(), static_cast<int>(r_));
 
-		before = (*_xmp)[ExifProxy::_XMPKEY].toString();
-		(*_xmp)[ExifProxy::_XMPKEY] = rating;
-		_xmpkpos = _xmp->findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
+		ExifProxy::_eraseAllRatings(*_xmp);
+		_xmpkpos = _xmp->end();
+
+		_img->clearXmpPacket();
+		_img->writeXmpFromPacket(false);
 	    }
+	}
+	else if (!hadRating || _xmpkpos == _xmp->end())
+	{
+	    g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d",  _file.c_str(), before.c_str(), static_cast<int>(r_));
+
+	    ExifProxy::_eraseAllRatings(*_xmp);
+	    (*_xmp)[ExifProxy::_XMPKEY] = Exiv2::XmpTextValue(ratingStr);
+	    _xmpkpos = _xmp->findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
 	}
 	else
 	{
-	    if (_xmpkpos == _xmp->end()) {
-		if (r_ != ExifProxy::Rating::UNSET) {
-		    g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d",  _file.c_str(), (*_xmp)[ExifProxy::_XMPKEY].toString().c_str(), static_cast<int>(r_));
-
-		    before = (*_xmp)[ExifProxy::_XMPKEY].toString();
-		    (*_xmp)[ExifProxy::_XMPKEY] = rating;
-		    _xmpkpos = _xmp->findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
-		}
+	    if (prevResolved == static_cast<int>(r_)) {
+		g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d ignored",  _file.c_str(), before.c_str(), static_cast<int>(r_));
 	    }
-	    else
-	    {
-		before = (*_xmp)[ExifProxy::_XMPKEY].toString();
-		if (r_ == ExifProxy::Rating::UNSET) {
-		    g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d removing",  _file.c_str(), (*_xmp)[ExifProxy::_XMPKEY].toString().c_str(), static_cast<int>(r_));
+	    else {
+		g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d updating",  _file.c_str(), before.c_str(), static_cast<int>(r_));
 
-		    _xmp->erase(_xmpkpos);
-		    _xmpkpos = _xmp->end();
-		}
-		else
-		{
-		    if ((*_xmp)[ExifProxy::_XMPKEY].toString() == rating.toString()) {
-			g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d ignored",  _file.c_str(), (*_xmp)[ExifProxy::_XMPKEY].toString().c_str(), static_cast<int>(r_));
-		    }
-		    else {
-			g_log(_logdomain.c_str(), G_LOG_LEVEL_DEBUG, "%s: requested rating  %s -> %d updating",  _file.c_str(), (*_xmp)[ExifProxy::_XMPKEY].toString().c_str(), static_cast<int>(r_));
-
-			(*_xmp)[ExifProxy::_XMPKEY] = rating;
-			_xmpkpos = _xmp->findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
-		    }
-		}
+		ExifProxy::_eraseAllRatings(*_xmp);
+		(*_xmp)[ExifProxy::_XMPKEY] = Exiv2::XmpTextValue(ratingStr);
+		_xmpkpos = _xmp->findKey(Exiv2::XmpKey(ExifProxy::_XMPKEY));
 	    }
 	}
+
 	_img->writeMetadata();
 
 	flipped = true;
@@ -260,10 +274,10 @@ bool ExifProxy::rate(const ExifProxy::Rating r_)
 	    });
 
 	if (h == _history.end()) {
-	    _history.push_back(ExifProxy::HistoryEvnt(_file, _img->exifData(), before, rating.toString()));
+	    _history.push_back(ExifProxy::HistoryEvnt(_file, _img->exifData(), before, ratingStr));
 	}
 	else {
-	    const std::string  latestRating = rating.toString();
+	    const std::string&  latestRating = ratingStr;
 	    if (h->rating == latestRating ) {
 	        _history.erase(h);
 	    }
@@ -285,22 +299,18 @@ bool ExifProxy::rate(const ExifProxy::Rating r_)
     return flipped;
 }
 
-
-/* mark the image if its not already rated
-*/
 bool  ExifProxy::fliprating()
 {
     bool  flipped = false;
     if (_img.get() == 0) {
-	// something went wrong earlier/no img ... do nothing
 	return flipped;
     }
 
     try
     {
+	const int  resolved = (_xmp != NULL) ? ExifProxy::_resolveRating(*_xmp) : -1;
 	return rate(
-	    (_xmp == NULL || _xmpkpos == _xmp->end()) ?
-		ExifProxy::Rating::FIVE :
+	    (resolved <= 0) ? ExifProxy::Rating::FIVE :
 		ExifProxy::Rating::UNSET);
     }
     catch (const std::exception& ex)
@@ -310,7 +320,6 @@ bool  ExifProxy::fliprating()
     return false;
 }
 
-
 void  ExifProxy::_clear()
 {
     _xmp = NULL;
@@ -318,8 +327,10 @@ void  ExifProxy::_clear()
     _img.reset();
     _mtime = 0;
     _rating.clear();
+    if (_xmp != NULL) {
+	_xmpkpos = _xmp->end();
+    }
 }
-
 
 std::ostream&  operator<<(std::ostream& os_, const ExifProxy& obj_)
 {

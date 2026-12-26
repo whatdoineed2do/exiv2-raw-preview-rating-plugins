@@ -137,6 +137,7 @@ class ExifProxy
 
 
     static int  _resolveRating(const Exiv2::XmpData&, bool* = nullptr);
+    static void  _eraseAllRatings(Exiv2::XmpData&);
 };
 
 
