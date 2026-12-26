@@ -12,63 +12,79 @@ jobs:
     runs-on: ubuntu-26.04
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: install dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -yq \
-        build-essential git autotools-dev autoconf autoconf-archive libtool pkg-config \
-        libmagick++-dev \
-        libexiv2-dev \
-        libgtk2.0-dev libpeas-dev eog-dev eom-dev
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -yq \
+            build-essential git autotools-dev autoconf autoconf-archive libtool pkg-config \
+            libmagick++-dev \
+            libexiv2-dev exiv2 \
+            libimage-exiftool-perl \
+            libgtk2.0-dev libpeas-dev eog-dev eom-dev
 
-    - name: Configure GTK and Toolchain Environment
-      run: |
-        # Export GTK compilation flags explicitly to the GitHub Action runner environment
-        echo "CFLAGS=$(pkg-config --cflags gtk+-2.0) $CFLAGS" >> $GITHUB_ENV
-        echo "CXXFLAGS=$(pkg-config --cflags gtk+-2.0) $CXXFLAGS" >> $GITHUB_ENV
+      - name: Configure GTK and Toolchain Environment
+        run: |
+          # Export GTK compilation flags explicitly to the GitHub Action runner environment
+          echo "CFLAGS=$(pkg-config --cflags gtk+-2.0) $CFLAGS" >> $GITHUB_ENV
+          echo "CXXFLAGS=$(pkg-config --cflags gtk+-2.0) $CXXFLAGS" >> $GITHUB_ENV
 
-    - name: Build all
-      run: |
-        autoreconf --install
-        autoconf
-        ./configure
-        make
+      - name: Build all
+        run: |
+          autoreconf --install
+          autoconf
+          ./configure
+          make
 
-    - name: Build except EoM
-      run: |
-        autoreconf --install
-        autoconf
-        git checkout src/Makefile.am
-        ./configure --disable-eom
-        make clean
-        make
+      - name: Run unit and metadata tests
+        run: |
+          make check
+        env:
+          G_MESSAGES_DEBUG: exifproxy-test
 
-    - name: Build except EoG
-      run: |
-        autoreconf --install
-        autoconf
-        git checkout src/Makefile.am
-        ./configure --disable-eog
-        make clean
-        make
+      - name: Upload test logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-suite-logs
+          path: |
+            src/lib/test-suite.log
+            src/lib/test_exif_proxy.sh.log
 
-    - name: Build gdk pixbuf only
-      run: |
-        autoreconf --install
-        autoconf
-        git checkout src/Makefile.am
-        ./configure --disable-eom --disable-eog
-        make clean
-        make
+      - name: Build except EoM
+        run: |
+          autoreconf --install
+          autoconf
+          git checkout src/Makefile.am
+          ./configure --disable-eom
+          make clean
+          make
 
-    - name: Build with debug
-      run: |
-        autoreconf --install
-        autoconf
-        git checkout src/Makefile.am
-        ./configure --enable-debug
-        make clean
-        make
+      - name: Build except EoG
+        run: |
+          autoreconf --install
+          autoconf
+          git checkout src/Makefile.am
+          ./configure --disable-eog
+          make clean
+          make
 
+      - name: Build gdk pixbuf only
+        run: |
+          autoreconf --install
+          autoconf
+          git checkout src/Makefile.am
+          ./configure --disable-eom --disable-eog
+          make clean
+          make
+
+      - name: Build with debug
+        run: |
+          autoreconf --install
+          autoconf
+          git checkout src/Makefile.am
+          ./configure --enable-debug
+          make clean
+          make
+          make check
