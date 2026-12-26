@@ -53,8 +53,8 @@ statusbar_set_rating(GtkStatusbar *statusbar,
     const char*  rating = proxy.rating();
     const char*  info =  flipsuccess_ ? (rating ? rating : "-/-") : "<error>";
 
-    char  buf[23] = { 0 };
-    snprintf(buf, sizeof(buf), "EXIF rating: %s", info);
+    char  buf[ExifProxy::RATING_MAX_LEN +1] = { 0 };
+    snprintf(buf, sizeof(buf), "%s", info);
     gtk_statusbar_pop (statusbar, 0);
     gtk_statusbar_push (statusbar, 0, buf);
     gtk_widget_show (GTK_WIDGET (statusbar));
