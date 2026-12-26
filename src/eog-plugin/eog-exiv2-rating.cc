@@ -62,8 +62,8 @@ _upd_statusbar_exif(GtkStatusbar* statusbar_,
         gtk_widget_hide(GTK_WIDGET(statusbar_));
         return;
     }
-    char  buf[19] = { 0 };
-    snprintf(buf, sizeof(buf), "EXIF rating: %s", rating_);
+    char  buf[ExifProxy::RATING_MAX_LEN +1] = { 0 };
+    snprintf(buf, sizeof(buf), "%s", rating_);
 
     gtk_statusbar_push(statusbar_, 0, buf);
     gtk_widget_show(GTK_WIDGET(statusbar_));
