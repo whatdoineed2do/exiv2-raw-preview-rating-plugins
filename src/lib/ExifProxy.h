@@ -25,6 +25,9 @@ class ExifProxy
   public:
     friend std::ostream&  operator<<(std::ostream&, const ExifProxy&);
 
+    static constexpr int  RATING_MAX = 5;
+    static constexpr int  RATING_MAX_LEN = 15;  // max 5 stars * 3 per unicode char
+
     struct HistoryEvnt {
         HistoryEvnt(const std::string& f_, const Exiv2::ExifData& exif_, const std::string& rating_, const std::string& finalRating_)
             : f(f_), exif(exif_), rating(rating_), finalRating(finalRating_)
@@ -131,6 +134,9 @@ class ExifProxy
     void  _clear();
 
     ExifProxy::History  _history;
+
+
+    static int  _resolveRating(const Exiv2::XmpData&, bool* = nullptr);
 };
 
 

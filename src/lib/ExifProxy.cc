@@ -3,10 +3,50 @@
 #include <glib.h>
 #include <array>
 #include <algorithm>
+#include <optional>
 
 
 const std::string  ExifProxy::_XMPKEY { "Xmp.xmp.Rating" };
 
+// Helper: resolve NX Studio / XMP rating across duplicate Xmp.xmp.Rating entries.
+// Returns:
+//   -1 : unset / NX Studio reset sentinel (-1)
+//    0..5 : effective rating
+int  ExifProxy::_resolveRating(const Exiv2::XmpData& xmpData, bool* hasConflict)
+{
+    bool found = false;
+    bool conflict = false;
+    long chosen = -1;
+    std::optional<long> firstVal;
+
+    for (auto it = xmpData.begin(); it != xmpData.end(); ++it) {
+        if (it->key() != ExifProxy::_XMPKEY) {
+            continue;
+        }
+#if EXIV2_VERSION >= EXIV2_MAKE_VERSION(0,28,0)
+        const long val = it->toInt64();
+#else
+        const long val = it->toLong();
+#endif
+        if (!firstVal.has_value()) {
+            firstVal = val;
+        } else if (*firstVal != val) {
+            conflict = true;
+        }
+
+        // Prefer the latest NX Studio write; treat negative (-1) as reset/unset
+        found = true;
+        chosen = val;
+    }
+
+    if (hasConflict) {
+        *hasConflict = conflict;
+    }
+    if (!found || chosen < 0) {
+        return -1;
+    }
+    return static_cast<int>(std::min<long>(chosen, 5));
+}
 
 std::ostream&  operator<<(std::ostream& os_, const Exiv2::XmpData& data_) 
 {
@@ -88,37 +128,29 @@ ExifProxy&  ExifProxy::ref(const char* fpath_)
     return *this;
 }
 
-
 const char*  ExifProxy::rating()
 {
     if (_img.get() == 0) {
-        return NULL;
+        return nullptr;
     }
 
-    static const std::string  DEFLT_RATING = "-----";
-    _rating = DEFLT_RATING;
+    static constexpr const char*  SOLID_STAR = "\xE2\x98\x85"; // U+2605 ★
+    static constexpr const char*  OPEN_STAR  = "\xE2\x98\x86"; // U+2606 ☆
 
-    if (rated())
-    {
-	// spec say -1..5
-#if EXIV2_VERSION >= EXIV2_MAKE_VERSION(0,28,0)
-	long  N = _xmpkpos->toInt64();
-#else
-	long  N = _xmpkpos->toLong();
-#endif
-	if (N < 0) {
-	}
-	else
-	{
-	    if (N > 5) {
-		N = 5;
-	    }
-	    char*  n = ((char*)_rating.c_str());
-	    for (int i=0; i<N; i++) {
-		n[i] = '*';
-	    }
-	}
+    int  stars = 0;
+    if (_xmp != NULL) {
+        const int resolved = ExifProxy::_resolveRating(*_xmp);
+        if (resolved > 0) {
+            stars = std::min(resolved, ExifProxy::RATING_MAX);
+        }
     }
+
+    _rating.clear();
+    _rating.reserve(ExifProxy::RATING_MAX_LEN);
+    for (int i=0; i<ExifProxy::RATING_MAX; ++i) {
+        _rating += (i < stars) ? SOLID_STAR : OPEN_STAR;
+    }
+
     return _rating.c_str();
 }
 
