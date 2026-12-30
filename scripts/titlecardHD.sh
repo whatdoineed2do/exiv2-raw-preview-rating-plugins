@@ -12,11 +12,12 @@ INPUT_IMAGE=""
 # Usage help function
 usage() {
     echo "Usage: $0 [-C canvas_size] [-f font_name] [-c font_colour] [-b background_colour] -m \"main_text\" [-s \"subtext\"] -i <input_image> <output_filename>"
+    echo "       create a transparent background: magick -size 1920x1080 xc:none transparent.png"
     exit 1
 }
 
 # 1. Parse optional flags using getopts
-while getopts ":f:c:b:C:m:s:i:" opt; do
+while getopts ":f:c:b:C:m:s:i:h" opt; do
     case ${opt} in
         f ) FONT_CHOICE="$OPTARG" ;;
         c ) FONT_COLOUR="$OPTARG" ;;
@@ -27,6 +28,7 @@ while getopts ":f:c:b:C:m:s:i:" opt; do
         i ) INPUT_IMAGE="$OPTARG" ;;
         \? ) echo "Error: Invalid option -$OPTARG" >&2; usage ;;
         : ) echo "Error: Option -$OPTARG requires an argument." >&2; usage ;;
+	h ) usage ;;
     esac
 done
 shift $((OPTIND -1))
