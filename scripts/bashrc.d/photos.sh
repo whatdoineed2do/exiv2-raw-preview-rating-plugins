@@ -132,19 +132,90 @@ EOF
 }
 
 photo-nefnx-upd() {
-  if [[ $# -eq 0 ]]; then
-    echo "Error: photo-nefnx-upd requires at least one preview image file." >&2
+  local input_dir=""
+  local preview_dir=""
+  local -a preview_files=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --input|-i)
+        [[ $# -lt 2 ]] && { echo "Error: $1 requires a directory argument." >&2; return 1; }
+        input_dir="$2"
+        shift 2
+        ;;
+      --input=*)
+        input_dir="${1#*=}"
+        shift
+        ;;
+      --previews|-p)
+        [[ $# -lt 2 ]] && { echo "Error: $1 requires a directory argument." >&2; return 1; }
+        preview_dir="$2"
+        shift 2
+        ;;
+      --previews=*)
+        preview_dir="${1#*=}"
+        shift
+        ;;
+      --)
+        shift
+        preview_files+=("$@")
+        break
+        ;;
+      -h|--help)
+        cat <<'EOF'
+Usage: photo-nefnx-upd [--input DIR] [--previews DIR] [PREVIEW.jpg ...]
+  --input, -i DIR     Directory where matching .NEF/.nef files live (default: preview dir, then .)
+  --previews, -p DIR  Directory containing preview JPEGs (used if no positional files are passed)
+EOF
+        return 0
+        ;;
+      *)
+        preview_files+=("$1")
+        shift
+        ;;
+    esac
+  done
+
+  if [[ -n "$preview_dir" ]]; then
+    if [[ ! -d "$preview_dir" ]]; then
+      echo "Error: preview directory not found: $preview_dir" >&2
+      return 1
+    fi
+    shopt -s nullglob nocaseglob
+    local -a discovered=("$preview_dir"/*.jpg "$preview_dir"/*.jpeg)
+    shopt -u nullglob nocaseglob
+    preview_files+=("${discovered[@]}")
+  fi
+
+  if [[ ${#preview_files[@]} -eq 0 ]]; then
+    echo "Error: photo-nefnx-upd requires at least one preview image file (or --previews DIR)." >&2
     return 1
   fi
 
-  local total=$#
+  local exiftool_bin="${NEF_PREVIEW_UPDATE_EXIFTOOL:-${DNG_PREVIEW_UPDATE_EXIFTOOL:-}}"
+  if [[ -z "$exiftool_bin" || ! -x "$exiftool_bin" ]]; then
+    exiftool_bin="$(command -v exiftool 2>/dev/null || true)"
+  fi
+  if [[ -z "$exiftool_bin" || ! -x "$exiftool_bin" ]]; then
+    echo "Error: exiftool executable not found in PATH or env overrides." >&2
+    return 1
+  fi
+
+  local nef_verbose="-q"
+  [[ -n "${NEF_PREVIEW_UPDATE_VERBOSE:-${DNG_PREVIEW_UPDATE_VERBOSE:-}}" ]] && nef_verbose="-v2"
+
+  local nef_overwrite_orig="-overwrite_original"
+  [[ -n "${NEF_PREVIEW_UPDATE_KEEP:-${DNG_PREVIEW_UPDATE_KEEP:-}}" ]] && nef_overwrite_orig=""
+
+  local total=${#preview_files[@]}
   local n=0
   local updated=0
   local missing=0
   local rejected_nef=0
-  local i dir base stem ext nef tmp_other tmp_prev
+  local skipped=0
+  local i dir base stem ext nef tmp_other tmp_prev candidate cand_ext sd
 
-  for i in "$@"; do
+  for i in "${preview_files[@]}"; do
     ((n++))
 
     base="$(basename "$i")"
@@ -159,21 +230,36 @@ photo-nefnx-upd() {
 
     if [[ ! -f "$i" ]]; then
       echo "[$n/$total] Warning: preview file not found: $i" >&2
+      ((skipped++))
+      continue
+    fi
+
+    if [[ "$(magick identify -quiet -format "%m\n" "$i" 2>/dev/null | head -n1)" != "JPEG" ]]; then
+      echo "[$n/$total] Skip: preview is not JPEG: $i" >&2
+      ((skipped++))
       continue
     fi
 
     dir="$(dirname "$i")"
     stem="${base%.*}"
 
-    nef="${dir}/${stem}.NEF"
-    if [[ ! -f "$nef" && -f "${dir}/${stem}.nef" ]]; then
-      nef="${dir}/${stem}.nef"
-    elif [[ ! -f "$nef" && -f "./${stem}.NEF" ]]; then
-      nef="./${stem}.NEF"
-    fi
+    local -a search_dirs=()
+    [[ -n "$input_dir" ]] && search_dirs+=("$input_dir")
+    search_dirs+=("$dir" ".")
 
-    if [[ ! -f "$nef" ]]; then
-      echo "[$n/$total] Skip: no matching NEF for $i" >&2
+    nef=""
+    for sd in "${search_dirs[@]}"; do
+      for cand_ext in NEF nef; do
+        candidate="${sd%/}/${stem}.${cand_ext}"
+        if [[ -f "$candidate" ]]; then
+          nef="$candidate"
+          break 2
+        fi
+      done
+    done
+
+    if [[ -z "$nef" ]]; then
+      echo "[$n/$total] Skip: no matching NEF for $i (searched: ${search_dirs[*]})" >&2
       ((missing++))
       continue
     fi
@@ -185,7 +271,7 @@ photo-nefnx-upd() {
     if magick "$i" -strip \
          \( +clone -resize 1620x1620 -quality 60 -write "$tmp_other" +delete \) \
          -resize 640x640 -quality 60 "$tmp_prev" &&
-       exiftool -q -overwrite_original \
+       "$exiftool_bin" ${nef_overwrite_orig} ${nef_verbose} \
          "-JpgFromRaw<=$i" \
          "-OtherImage<=$tmp_other" \
          "-PreviewImage<=$tmp_prev" \
@@ -198,10 +284,9 @@ photo-nefnx-upd() {
     rm -f "$tmp_other" "$tmp_prev"
   done
 
-  echo "Done: updated $updated/$total (missing NEF: $missing, rejected NEF: $rejected_nef)."
+  echo "Done: updated $updated/$total (missing NEF: $missing, rejected NEF: $rejected_nef, skipped: $skipped)."
   [[ $rejected_nef -eq 0 ]]
 }
-
 
 photo-dng-upd() {
   local input_dir=""
