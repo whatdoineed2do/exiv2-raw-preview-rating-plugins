@@ -1,25 +1,45 @@
-alias photo-lens-55micro='exiftool -overwrite_original -LensModel="Micro-Nikkor 55mm f/3.5 AI" -MaxAperture=3.5 -FocalLength=55'
-alias photo-lens-55auto='exiftool -overwrite_original -LensModel="Micro-Nikkor P Auto 55mm f/3.5" -MaxAperture=3.5 -FocalLength=55'
-alias photo-lens-105micro='exiftool -overwrite_original -LensModel="Micro-Nikkor 105mm f/4 AI" -MaxAperture=4 -FocalLength=105'
+photo-lens() {
+  local exiftool_bin="${PHOTO_EXIFTOOL:-/usr/local/bin/exiftool}"
+  if [[ ! -x "$exiftool_bin" ]]; then
+    exiftool_bin="$(command -v exiftool 2>/dev/null || true)"
+  fi
+  if [[ -z "$exiftool_bin" || ! -x "$exiftool_bin" ]]; then
+    echo "Error: exiftool executable not found." >&2
+    return 1
+  fi
 
-alias photo-lens-18='exiftool -overwrite_original -LensModel="Nikkor 18mm f/4 AI" -MaxAperture=4 -FocalLength=18'
+  "$exiftool_bin" -overwrite_original \
+    -LensInfo= \
+    -FocalLengthIn35mmFormat= \
+    -Nikon:LensType="MF" \
+    -Nikon:LensFStops=0 \
+    -Nikon:LensIDNumber=0  \
+    "$@"
+}
 
-alias photo-lens-20f35='exiftool -overwrite_original -LensModel="Nikkor 20mm f/3.5 AI" -MaxAperture=3.5 -FocalLength=20'
-alias photo-lens-20='exiftool -overwrite_original -LensModel="Nikkor 20mm f/4 AI" -MaxAperture=4 -FocalLength=20'
+alias photo-lens-55micro='photo-lens -LensModel="Micro-Nikkor 55mm f/3.5 AI" -Nikon:Lens="55 55 3.5 3.5" -MaxAperture=3.5 -FocalLength=55'
+alias photo-lens-55auto='photo-lens -LensModel="Micro-Nikkor P Auto 55mm f/3.5" -Nikon:Lens="55 55 3.5 3.5" -MaxAperture=3.5 -FocalLength=55'
+alias photo-lens-105micro='photo-lens -LensModel="Micro-Nikkor 105mm f/4 AI" -Nikon:Lens="105 105 4 4" -MaxAperture=4 -FocalLength=105'
 
-alias photo-lens-28='exiftool -overwrite_original -LensModel="Nikkor 28mm f/2.8 AI-S" -MaxAperture=2.8 -FocalLength=28'
-alias photo-lens-35='exiftool -overwrite_original -LensModel="Nikkor 35mm f/2 AI" -MaxAperture=2 -FocalLength=35'
-alias photo-lens-50f14ais='exiftool -overwrite_original -LensModel="Nikkor 50mm f/1.4 AI-S" -MaxAperture=1.4 -FocalLength=50'
-alias photo-lens-50f2='exiftool -overwrite_original -LensModel="Nikkor 50mm f/2 AI" -MaxAperture=2 -FocalLength=50'
-alias photo-lens-50e='exiftool -overwrite_original -LensModel="Nikon Series E 50mm f/1.8 AI-S" -MaxAperture=1.8 -FocalLength=50'
-alias photo-lens-50f18ai='exiftool -overwrite_original -LensModel="Nikkor 50mm f/1.8 AI" -MaxAperture=1.8 -FocalLength=50'
-alias photo-lens-50f18ais='exiftool -overwrite_original -LensModel="Nikkor 50mm f/1.8 AI-S" -MaxAperture=1.8 -FocalLength=50'
-alias photo-lens-85f2='exiftool -overwrite_original -LensModel="Nikkor 85mm f/2 AI-S" -MaxAperture=2 -FocalLength=85'
-alias photo-lens-105='exiftool -overwrite_original -LensModel="Nikkor 105mm f/2.5 AI-S" -MaxAperture=2.5 -FocalLength=105'
-alias photo-lens-105af='exiftool -overwrite_original -LensModel="Nikon AF Micro-Nikkor 105mm f/2.8D" -MaxAperture=2.8 -FocalLength=105'
-alias photo-lens-180='exiftool -overwrite_original -LensModel="Nikkor 180mm f/2.8 ED AI-S" -MaxAperture=2.8 -FocalLength=180'
-alias photo-lens-200='exiftool -overwrite_original -LensModel="Nikkor 200mm f/4 AI" -MaxAperture=4 -FocalLength=200'
-alias photo-lens-80200='exiftool -overwrite_original -LensModel="Zoom-Nikkor 80-200mm f/4.5 AI" -MaxAperture=4.5'
+alias photo-lens-18='photo-lens -LensModel="Nikkor 18mm f/4 AI" -Nikon:Lens="18 18 4 4" -MaxAperture=4 -FocalLength=18'
+
+alias photo-lens-20f35='photo-lens -LensModel="Nikkor 20mm f/3.5 AI" -Nikon:Lens="20 20 3.5 3.5" -MaxAperture=3.5 -FocalLength=20'
+alias photo-lens-20='photo-lens -LensModel="Nikkor 20mm f/4 AI" -Nikon:Lens="20 20 4 4" -MaxAperture=4 -FocalLength=20'
+
+alias photo-lens-28='photo-lens -LensModel="Nikkor 28mm f/2.8 AI-S" -Nikon:Lens="28 28 2.8 2.8" -MaxAperture=2.8 -FocalLength=28'
+alias photo-lens-35='photo-lens -LensModel="Nikkor 35mm f/2 AI" -Nikon:Lens="35 35 2 2" -MaxAperture=2 -FocalLength=35'
+alias photo-lens-50f14ais='photo-lens -LensModel="Nikkor 50mm f/1.4 AI-S" -Nikon:Lens="50 50 1.4 1.4" -MaxAperture=1.4 -FocalLength=50'
+alias photo-lens-50f2='photo-lens -LensModel="Nikkor 50mm f/2 AI" -Nikon:Lens="50 50 2 2" -MaxAperture=2 -FocalLength=50'
+alias photo-lens-50e='photo-lens -LensModel="Nikon Series E 50mm f/1.8 AI-S" -Nikon:Lens="50 50 1.8 1.8" -MaxAperture=1.8 -FocalLength=50'
+alias photo-lens-50f18ai='photo-lens -LensModel="Nikkor 50mm f/1.8 AI" -Nikon:Lens="50 50 1.8 1.8" -MaxAperture=1.8 -FocalLength=50'
+alias photo-lens-50f18ais='photo-lens -LensModel="Nikkor 50mm f/1.8 AI-S" -Nikon:Lens="50 50 1.8 1.8" -MaxAperture=1.8 -FocalLength=50'
+alias photo-lens-85f2='photo-lens -LensModel="Nikkor 85mm f/2 AI-S" -Nikon:Lens="85 85 2 2" -MaxAperture=2 -FocalLength=85'
+alias photo-lens-105='photo-lens -LensModel="Nikkor 105mm f/2.5 AI-S" -Nikon:Lens="105 105 2.5 2.5" -MaxAperture=2.5 -FocalLength=105'
+alias photo-lens-105af='photo-lens -LensModel="Nikon AF Micro-Nikkor 105mm f/2.8D" -Nikon:LensType="D" -Nikon:Lens="105 105 2.8 2.8" -MaxAperture=2.8 -FocalLength=105'
+alias photo-lens-180='photo-lens -LensModel="Nikkor 180mm f/2.8 ED AI-S" -Nikon:Lens="180 180 2.8 2.8" -MaxAperture=2.8 -FocalLength=180'
+alias photo-lens-200='photo-lens -LensModel="Nikkor 200mm f/4 AI" -Nikon:Lens="200 200 4 4" -MaxAperture=4 -FocalLength=200'
+alias photo-lens-80200='photo-lens -LensModel="Zoom-Nikkor 80-200mm f/4.5 AI" -Nikon:Lens="80 200 4.5 4.5" -MaxAperture=4.5'
+
 
 alias photo-nef-upd='mv converted/*.jpg . ; find . -empty -delete; for i in *.jpg  ; do exiftool -overwrite_original "-JpgFromRaw<=$i" ${i%.jpg}.NEF && mv $i /tmp/ ; done'
 
